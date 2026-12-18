@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pencil Production Line - HMI</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1f2933; --muted: #6b7785; --border: #d9dee4;
+    --idle: #7b8794; --running: #1e9e57; --stopped: #e08a00; --faulted: #d62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171a; --card: #1e2227; --text: #e6e9ec; --muted: #98a2ad; --border: #333a42; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, Arial, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 16px 24px; background: var(--card); border-bottom: 1px solid var(--border); }
+  header h1 { margin: 0; font-size: 1.3rem; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; display: grid; gap: 16px;
+         grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: .85rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .wide { grid-column: 1 / -1; }
+
+  #state { display: inline-block; padding: 6px 16px; border-radius: 20px; color: #fff; font-weight: 700; font-size: 1.2rem; background: var(--idle); }
+  #state.RUNNING { background: var(--running); } #state.STOPPED { background: var(--stopped); }
+  #state.FAULTED { background: var(--faulted); } #state.IDLE { background: var(--idle); }
+
+  #faultBanner { display: none; margin-top: 12px; padding: 10px 14px; border-radius: 8px;
+                 background: var(--faulted); color: #fff; font-weight: 600; }
+
+  .buttons { display: flex; gap: 10px; flex-wrap: wrap; }
+  button { flex: 1; min-width: 90px; padding: 14px; font-size: 1rem; font-weight: 700; border: 0;
+           border-radius: 8px; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .35; cursor: not-allowed; }
+  #btnStart { background: var(--running); } #btnStop { background: var(--stopped); } #btnReset { background: #3b6fd4; }
+
+  .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .kpi .v { font-size: 1.8rem; font-weight: 700; } .kpi .l { color: var(--muted); font-size: .8rem; }
+  .row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .row:last-child { border-bottom: 0; } .row span:first-child { color: var(--muted); }
+
+  .stations { display: flex; gap: 6px; flex-wrap: wrap; }
+  .station { flex: 1; min-width: 120px; padding: 10px; text-align: center; border: 2px solid var(--border);
+             border-radius: 8px; font-size: .85rem; }
+  .station.active { border-color: var(--running); background: rgba(30,158,87,.15); font-weight: 700; }
+
+  #lastDefect { color: var(--faulted); }
+  #events { max-height: 240px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; font-size: .8rem; }
+  .ev { padding: 3px 0; } .ev.WARNING { color: var(--stopped); } .ev.ERROR { color: var(--faulted); font-weight: 700; }
+  .demo { margin-top: 12px; font-size: .8rem; color: var(--muted); }
+  .demo a { color: inherit; cursor: pointer; text-decoration: underline; margin-right: 10px; }
+</style>
+</head>
+<body>
+<header><h1>Pencil Production Line - HMI</h1></header>
+<main>
+  <section class="card">
+    <h2>Machine state</h2>
+    <span id="state">IDLE</span>
+    <div id="faultBanner"></div>
+  </section>
+
+  <section class="card">
+    <h2>Controls</h2>
+    <div class="buttons">
+      <button id="btnStart" onclick="send('start')">START</button>
+      <button id="btnStop" onclick="send('stop')">STOP</button>
+      <button id="btnReset" onclick="send('reset')">RESET</button>
+    </div>
+    <div class="demo">Demo faults:
+      <a onclick="demoFault('jam')">inject jam</a><a onclick="demoFault('overtemp')">inject overtemperature</a>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Production</h2>
+    <div class="kpis">
+      <div class="kpi"><div class="v" id="produced">0</div><div class="l">Produced</div></div>
+      <div class="kpi"><div class="v" id="good">0</div><div class="l">Good</div></div>
+      <div class="kpi"><div class="v" id="defective">0</div><div class="l">Defective</div></div>
+      <div class="kpi"><div class="v" id="rate">0 %</div><div class="l">Defect rate</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Machine data</h2>
+    <div class="row"><span>Temperature</span><span id="temp">-</span></div>
+    <div class="row"><span>Production time</span><span id="ptime">-</span></div>
+    <div class="row"><span>Current station</span><span id="station">-</span></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Product being made</h2>
+    <div id="product" style="margin-bottom:12px">-</div>
+    <div class="stations" id="stations"></div>
+  </section>
+
+  <section class="card">
+    <h2>Last defective pencil</h2>
+    <div id="lastDefect">None yet</div>
+  </section>
+
+  <section class="card">
+    <h2>Defects by cause</h2>
+    <div id="breakdown">None yet</div>
+  </section>
+
+  <section class="card wide">
+    <h2>Event log</h2>
+    <div id="events"></div>
+  </section>
+</main>
+
+<script>
+const STATIONS = ["Graphite Core Preparation", "Pencil Body Assembly", "Pencil Shaping", "Eraser & Holder Installation"];
+const $ = id => document.getElementById(id);
+
+// Build the station boxes once
+$("stations").innerHTML = STATIONS.map((s, i) =>
+  `<div class="station" data-name="${s}">${i + 1}. ${s}</div>`).join("");
+
+async function send(cmd) {
+  const res = await fetch("/api/" + cmd, { method: "POST" });
+  render(await res.json());
+}
+async function demoFault(kind) { await fetch("/api/fault/" + kind, { method: "POST" }); }
+
+function esc(t) { const d = document.createElement("div"); d.textContent = t; return d.innerHTML; }
+
+function render(s) {
+  // state + buttons
+  $("state").textContent = s.state;
+  $("state").className = s.state;
+  $("btnStart").disabled = (s.state === "RUNNING" || s.state === "FAULTED");
+  $("btnStop").disabled = (s.state !== "RUNNING");
+  $("btnReset").disabled = (s.state === "RUNNING");
+
+  // fault banner
+  const fb = $("faultBanner");
+  if (s.fault_message) { fb.style.display = "block"; fb.textContent = "FAULT: " + s.fault_message + " - press RESET to clear"; }
+  else fb.style.display = "none";
+
+  // numbers
+  $("produced").textContent = s.produced;
+  $("good").textContent = s.good;
+  $("defective").textContent = s.defective;
+  $("rate").textContent = s.defect_rate_pct + " %";
+  $("temp").textContent = s.temperature + " °C";
+  $("ptime").textContent = s.production_time_s + " s";
+  $("station").textContent = s.current_station || "-";
+
+  // product + station highlighting
+  const p = s.current_product;
+  $("product").textContent = p ? `Pencil #${p.serial}: ${p.variant}` : "-";
+  document.querySelectorAll(".station").forEach(el =>
+    el.classList.toggle("active", el.dataset.name === s.current_station));
+
+  // last defect with reasons
+  const d = s.last_defective;
+  $("lastDefect").innerHTML = d
+    ? `Pencil #${d.serial}<br>` + d.defects.map(x => esc(x.reason)).join("<br>")
+    : "None yet";
+
+  // breakdown
+  const b = Object.entries(s.defect_breakdown).sort((a, b) => b[1] - a[1]);
+  $("breakdown").innerHTML = b.length
+    ? b.map(([k, v]) => `<div class="row"><span>${esc(k)}</span><span>${v}</span></div>`).join("")
+    : "None yet";
+
+  // event log (newest first)
+  $("events").innerHTML = s.events.slice().reverse().map(e =>
+    `<div class="ev ${e.level}">${e.time}  ${esc(e.message)}</div>`).join("");
+}
+
+async function poll() {
+  try { render(await (await fetch("/api/status")).json()); }
+  catch (e) { $("state").textContent = "NO CONNECTION"; $("state").className = "FAULTED"; }
+}
+poll();
+setInterval(poll, 500);
+</script>
+</body>
+</html>
