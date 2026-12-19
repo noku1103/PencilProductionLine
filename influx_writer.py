@@ -31,6 +31,11 @@ class InfluxWriter:
             self._Point = Point
             self._client = InfluxDBClient(url=config.INFLUX_URL, token=config.INFLUX_TOKEN,
                                           org=config.INFLUX_ORG, timeout=2000)
+            buckets_api = self._client.buckets_api()
+            if buckets_api.find_bucket_by_name(config.INFLUX_BUCKET) is None:
+                buckets_api.create_bucket(bucket_name=config.INFLUX_BUCKET,
+                                           org=config.INFLUX_ORG)
+                log.info("Created InfluxDB bucket %s", config.INFLUX_BUCKET)
             self._write_api = self._client.write_api(write_options=SYNCHRONOUS)
             log.info("InfluxDB writer ready (%s)", config.INFLUX_URL)
         except Exception as exc:  # library missing or bad config

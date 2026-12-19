@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pencil Production Line - HMI</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1f2933; --muted: #6b7785; --border: #d9dee4;
+    --idle: #7b8794; --running: #1e9e57; --stopped: #e08a00; --faulted: #d62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171a; --card: #1e2227; --text: #e6e9ec; --muted: #98a2ad; --border: #333a42; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, Arial, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 16px 24px; background: var(--card); border-bottom: 1px solid var(--border); }
+  header h1 { margin: 0; font-size: 1.3rem; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; display: grid; gap: 16px;
+         grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: .85rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .wide { grid-column: 1 / -1; }
+
+  #state { display: inline-block; padding: 6px 16px; border-radius: 20px; color: #fff; font-weight: 700; font-size: 1.2rem; background: var(--idle); }
+  #state.RUNNING { background: var(--running); } #state.STOPPED { background: var(--stopped); }
+  #state.FAULTED { background: var(--faulted); } #state.IDLE { background: var(--idle); }
+
+  #faultBanner { display: none; margin-top: 12px; padding: 10px 14px; border-radius: 8px;
+                 background: var(--faulted); color: #fff; font-weight: 600; }
+
+  .buttons { display: flex; gap: 10px; flex-wrap: wrap; }
+  button { flex: 1; min-width: 90px; padding: 14px; font-size: 1rem; font-weight: 700; border: 0;
+           border-radius: 8px; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .35; cursor: not-allowed; }
+  #btnStart { background: var(--running); } #btnStop { background: var(--stopped); } #btnReset { background: #3b6fd4; }
+
+  .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .kpi .v { font-size: 1.8rem; font-weight: 700; } .kpi .l { color: var(--muted); font-size: .8rem; }
+  .row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .row:last-child { border-bottom: 0; } .row span:first-child { color: var(--muted); }
+
+  .stations { display: flex; gap: 6px; flex-wrap: wrap; }
+  .station { flex: 1; min-width: 120px; padding: 10px; text-align: center; border: 2px solid var(--border);
+             border-radius: 8px; font-size: .85rem; }
+  .station.active { border-color: var(--running); background: rgba(30,158,87,.15); font-weight: 700; }
+
+  #lastDefect { color: var(--faulted); }
+  #defectIllustration { display: block; width: 100%; height: auto; margin-bottom: 12px;
+                        border: 1px solid var(--border); border-radius: 6px; }
+  .defect-reason { padding: 8px 0; border-top: 1px solid var(--border); }
+  .defect-reason strong { display: block; margin-bottom: 3px; }
+  #events { max-height: 240px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; font-size: .8rem; }
+  .ev { padding: 3px 0; } .ev.WARNING { color: var(--stopped); } .ev.ERROR { color: var(--faulted); font-weight: 700; }
+  .demo { margin-top: 12px; font-size: .8rem; color: var(--muted); }
+  .demo a { color: inherit; cursor: pointer; text-decoration: underline; margin-right: 10px; }
+</style>
+</head>
+<body>
+<header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+  <h1>Pencil Production Line - HMI</h1>
+  <a href="http://localhost:3001/d/pencil-line" target="_blank" style="color:inherit">Open Grafana dashboard &rarr;</a>
+</header>
+<main>
+  <section class="card">
+    <h2>Machine state</h2>
+    <span id="state">IDLE</span>
+    <div id="faultBanner"></div>
+  </section>
+
+  <section class="card">
+    <h2>Controls</h2>
+    <div class="buttons">
+      <button id="btnStart" onclick="send('start')">START</button>
+      <button id="btnStop" onclick="send('stop')">STOP</button>
+      <button id="btnReset" onclick="send('reset')">RESET</button>
+    </div>
+    <div class="demo">Demo faults:
+      <a onclick="demoFault('jam')">inject jam</a><a onclick="demoFault('overtemp')">inject overtemperature</a>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Production</h2>
+    <div class="kpis">
+      <div class="kpi"><div class="v" id="produced">0</div><div class="l">Produced</div></div>
+      <div class="kpi"><div class="v" id="good">0</div><div class="l">Good</div></div>
+      <div class="kpi"><div class="v" id="defective">0</div><div class="l">Defective</div></div>
+      <div class="kpi"><div class="v" id="rate">0 %</div><div class="l">Defect rate</div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Machine data</h2>
+    <div class="row"><span>Temperature</span><span id="temp">-</span></div>
+    <div class="row"><span>Production time</span><span id="ptime">-</span></div>
+    <div class="row"><span>Current station</span><span id="station">-</span></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Product being made</h2>
+    <div id="product" style="margin-bottom:12px">-</div>
+    <div class="stations" id="stations"></div>
+  </section>
+
+  <section class="card">
+    <h2>Last defective pencil</h2>
+    <canvas id="defectIllustration" width="960" height="240" role="img" hidden></canvas>
+    <div id="lastDefect">None yet</div>
+  </section>
+
+  <section class="card">
+    <h2>Defects by cause</h2>
+    <div id="breakdown">None yet</div>
+  </section>
+
+  <section class="card wide">
+    <h2>Event log</h2>
+    <div id="events"></div>
+  </section>
+</main>
+
+<script>
+const STATIONS = ["Graphite Core Preparation", "Pencil Body Assembly", "Pencil Shaping", "Eraser & Holder Installation"];
+const $ = id => document.getElementById(id);
+
+// Build the station boxes once
+$("stations").innerHTML = STATIONS.map((s, i) =>
+  `<div class="station" data-name="${s}">${i + 1}. ${s}</div>`).join("");
+
+async function send(cmd) {
+  const res = await fetch("/api/" + cmd, { method: "POST" });
+  render(await res.json());
+}
+async function demoFault(kind) { await fetch("/api/fault/" + kind, { method: "POST" }); }
+
+function esc(t) { const d = document.createElement("div"); d.textContent = t; return d.innerHTML; }
+
+function drawDefectIllustration(defects) {
+  const canvas = $("defectIllustration");
+  const ctx = canvas.getContext("2d");
+  const hotspots = {
+    core_diameter_mm: [174, 130], core_length_mm: [435, 130], core_straightness_mm: [435, 130],
+    body_length_mm: [470, 86], glue_gap_mm: [500, 130], paint_coverage_pct: [430, 94],
+    tip_angle_deg: [132, 112], tip_length_mm: [156, 153], eraser_shape_error_mm: [875, 130],
+    ferrule_crimp_force_n: [775, 130], eraser_pullout_force_n: [854, 130],
+    ferrule_misalignment_deg: [775, 130],
+  };
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#f3f6f5";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.fillStyle = "#53636a";
+  ctx.font = "600 15px sans-serif";
+  ctx.fillText("PENCIL INSPECTION", 28, 32);
+  ctx.font = "13px sans-serif";
+  ctx.fillText("Highlighted locations show detected defect(s)", 28, 53);
+
+  ctx.strokeStyle = "#67757b";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(55, 178);
+  ctx.lineTo(925, 178);
+  ctx.stroke();
+
+  ctx.fillStyle = "#d4a875";
+  ctx.strokeStyle = "#39464b";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(78, 130);
+  ctx.lineTo(208, 87);
+  ctx.lineTo(208, 173);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#29363b";
+  ctx.beginPath();
+  ctx.moveTo(44, 130);
+  ctx.lineTo(208, 122);
+  ctx.lineTo(208, 138);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = "#e5bf57";
+  ctx.strokeStyle = "#39464b";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(205, 87, 535, 86, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = "#39464b";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(210, 130);
+  ctx.lineTo(741, 130);
+  ctx.stroke();
+
+  const metal = ctx.createLinearGradient(740, 0, 825, 0);
+  metal.addColorStop(0, "#c7d0d1");
+  metal.addColorStop(0.5, "#eef1ef");
+  metal.addColorStop(1, "#aab6b8");
+  ctx.fillStyle = metal;
+  ctx.strokeStyle = "#39464b";
+  ctx.lineWidth = 3;
+  ctx.fillRect(740, 94, 82, 72);
+  ctx.strokeRect(740, 94, 82, 72);
+  ctx.beginPath();
+  ctx.moveTo(755, 96);
+  ctx.lineTo(755, 164);
+  ctx.moveTo(808, 96);
+  ctx.lineTo(808, 164);
+  ctx.stroke();
+
+  ctx.fillStyle = "#d98279";
+  ctx.beginPath();
+  ctx.roundRect(820, 103, 95, 54, 18);
+  ctx.fill();
+  ctx.strokeStyle = "#39464b";
+  ctx.stroke();
+
+  const labels = [[145, "GRAPHITE"], [450, "BODY"], [758, "HOLDER"], [850, "ERASER"]];
+  ctx.fillStyle = "#53636a";
+  ctx.font = "600 12px sans-serif";
+  for (const [x, label] of labels) ctx.fillText(label, x, 207);
+
+  for (const [index, defect] of defects.entries()) {
+    const [x, y] = hotspots[defect.parameter] || [470, 130];
+    const offset = (index % 3) * 7;
+    ctx.beginPath();
+    ctx.arc(x + offset, y - offset, 13, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(198, 45, 50, 0.18)";
+    ctx.fill();
+    ctx.strokeStyle = "#c62d32";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  canvas.hidden = false;
+  canvas.setAttribute("aria-label", `Pencil schematic highlighting ${defects.map(x => x.parameter.replaceAll("_", " ")).join(", ")}`);
+}
+
+function render(s) {
+  // state + buttons
+  $("state").textContent = s.state;
+  $("state").className = s.state;
+  $("btnStart").disabled = (s.state === "RUNNING" || s.state === "FAULTED");
+  $("btnStop").disabled = (s.state !== "RUNNING");
+  $("btnReset").disabled = (s.state === "RUNNING");
+
+  // fault banner
+  const fb = $("faultBanner");
+  if (s.fault_message) { fb.style.display = "block"; fb.textContent = "FAULT: " + s.fault_message + " - press RESET to clear"; }
+  else fb.style.display = "none";
+
+  // numbers
+  $("produced").textContent = s.produced;
+  $("good").textContent = s.good;
+  $("defective").textContent = s.defective;
+  $("rate").textContent = s.defect_rate_pct + " %";
+  $("temp").textContent = s.temperature + " °C";
+  $("ptime").textContent = s.production_time_s + " s";
+  $("station").textContent = s.current_station || "-";
+
+  // product + station highlighting
+  const p = s.current_product;
+  $("product").textContent = p ? `Pencil #${p.serial}: ${p.variant}` : "-";
+  document.querySelectorAll(".station").forEach(el =>
+    el.classList.toggle("active", el.dataset.name === s.current_station));
+
+  // last defect with reasons
+  const d = s.last_defective;
+  if (d) {
+    drawDefectIllustration(d.defects);
+    $("lastDefect").innerHTML = `<strong>Pencil #${d.serial}</strong>` + d.defects.map(x =>
+      `<div class="defect-reason"><strong>${esc(x.code)} · ${esc(x.station)}</strong>${esc(x.reason)}</div>`
+    ).join("");
+  } else {
+    $("defectIllustration").hidden = true;
+    $("lastDefect").textContent = "None yet";
+  }
+
+  // breakdown
+  const b = Object.entries(s.defect_breakdown).sort((a, b) => b[1] - a[1]);
+  $("breakdown").innerHTML = b.length
+    ? b.map(([k, v]) => `<div class="row"><span>${esc(k)}</span><span>${v}</span></div>`).join("")
+    : "None yet";
+
+  // event log (newest first)
+  $("events").innerHTML = s.events.slice().reverse().map(e =>
+    `<div class="ev ${e.level}">${e.time}  ${esc(e.message)}</div>`).join("");
+}
+
+async function poll() {
+  try { render(await (await fetch("/api/status")).json()); }
+  catch (e) { $("state").textContent = "NO CONNECTION"; $("state").className = "FAULTED"; }
+}
+poll();
+setInterval(poll, 500);
+</script>
+</body>
+</html>

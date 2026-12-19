@@ -39,6 +39,6 @@ import os
 
 INFLUX_ENABLED = os.getenv("INFLUX_ENABLED", "true").lower() == "true"
 INFLUX_URL = os.getenv("INFLUX_URL", "http://localhost:8086")
-INFLUX_TOKEN = os.getenv("INFLUX_TOKEN", "my-token")
-INFLUX_ORG = os.getenv("INFLUX_ORG", "my-org")
+INFLUX_TOKEN = os.getenv("INFLUX_TOKEN", "pencil-line-dev-token")
+INFLUX_ORG = os.getenv("INFLUX_ORG", "srh")
 INFLUX_BUCKET = os.getenv("INFLUX_BUCKET", "pencil_line")

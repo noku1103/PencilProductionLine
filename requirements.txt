@@ -1,2 +1,3 @@
-influxdb-client>=1.40
+# Final dependency list for the pencil production line
 flask>=3.0
+influxdb-client>=1.40

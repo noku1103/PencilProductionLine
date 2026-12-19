@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pencil Production Line - Advanced Programming Project</title>
+<style>
+  body { font-family: system-ui, Arial, sans-serif; max-width: 820px; margin: 0 auto; padding: 24px; line-height: 1.6; color: #1f2933; }
+  h1 { margin-bottom: 0; } .sub { color: #6b7785; margin-top: 4px; }
+  img { max-width: 100%; border: 1px solid #d9dee4; border-radius: 8px; margin: 12px 0 4px; }
+  figure { margin: 0 0 16px; } figcaption { font-size: .85rem; color: #6b7785; }
+  .links a { margin-right: 16px; }
+  .ph { display: none; padding: 40px; text-align: center; background: #f4f5f7; border: 2px dashed #d9dee4; border-radius: 8px; color: #6b7785; }
+  footer { margin-top: 32px; font-size: .85rem; color: #6b7785; }
+</style>
+</head>
+<body>
+<h1>Pencil Production Line</h1>
+<p class="sub">Advanced Programming Project &ndash; SRH Fernhochschule, Applied Mechatronics</p>
+
+<p class="links">
+  <!-- TODO: replace with your real repository URL -->
+  <a href="https://github.com/YOUR-USERNAME/pencil-production-line">Source code on GitHub</a>
+</p>
+
+<p>This project simulates the manufacturing of a pencil on a four-station production line: graphite core preparation, body assembly, shaping (including the eraser) and eraser and holder installation. Every pencil is produced in a random variant (graphite hardness, eraser type, body pattern and body shape). After each station a quality control step compares simulated sensor values with tolerances and rejects the pencil with a clear reason if a value is out of range.</p>
+
+<figure>
+  <img src="images/hmi.png" alt="HMI screenshot" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
+  <div class="ph">Add a screenshot of the HMI here (docs/images/hmi.png)</div>
+  <figcaption>The HMI: start, stop and reset buttons, machine state, counters, defect reasons and event log.</figcaption>
+</figure>
+
+<p>The backend is written in Python and implemented as a state machine (IDLE, RUNNING, STOPPED, FAULTED). It simulates machine temperature, mechanical jams and overtemperature faults. A Flask web server exposes the backend to a browser-based HMI, where the operator can start, stop and reset the machine, see the production state and read error messages and defect reasons.</p>
+
+<p>Production data (machine state, temperature, pencils produced, good and defective pencils, production time and the reason for each defect) is written to an InfluxDB time-series database. A provisioned Grafana dashboard visualises this data, including the machine status over time, temperature with warning thresholds, production over time, the defect rate and the most frequent defect causes.</p>
+
+<figure>
+  <img src="images/grafana.png" alt="Grafana dashboard screenshot" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
+  <div class="ph">Add a screenshot of the Grafana dashboard here (docs/images/grafana.png)</div>
+  <figcaption>The Grafana dashboard fed by InfluxDB.</figcaption>
+</figure>
+
+<p>The whole system (application, InfluxDB and Grafana) is started with a single <code>docker compose up</code> command, and the source code is managed with git and GitHub. AI tools were used to help write parts of the code; the prompts, outputs and corrections are documented in the appendix of the project report.</p>
+
+<footer>Advanced Programming Project 2026</footer>
+</body>
+</html>
